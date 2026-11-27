@@ -9,16 +9,14 @@ See README.md for the why, and .env.example for configuration.
 
 */
 
-import { existsSync } from 'fs';
-
 import { AppConfig, loadConfig } from './config';
 import { ensureDataDir } from './dataDir';
+import { loadLocalEnv } from './localEnv';
 import { buildServer } from './server';
+import { VolvoClient } from './volvo/client';
+import { TokenStore } from './volvo/tokenStore';
 
-// Local dev convenience: in Docker, config comes from --env-file / env_file instead.
-if (existsSync('.env.local')) {
-    process.loadEnvFile('.env.local');
-}
+loadLocalEnv();
 
 async function main(): Promise<void> {
     let config: AppConfig;
@@ -30,7 +28,22 @@ async function main(): Promise<void> {
         process.exit(1);
     }
 
-    const app = buildServer(config, { logger: true });
+    const store = new TokenStore(config.dataDir);
+    // The client logs through the app's logger, which exists only once the app is built.
+    let log: (message: string) => void = console.log;
+    const volvo = new VolvoClient(config.volvo, store, { log: (message) => log(message) });
+    const app = buildServer(config, volvo, { logger: true });
+    log = (message) => (message.startsWith('Volvo login needed') ? app.log.warn(message) : app.log.info(message));
+
+    try {
+        if ((await store.load()) === null) {
+            app.log.warn(
+                'No Volvo login yet: run "docker exec -it volvo-bifrost node dist/login.js" (or "npm run login" locally)',
+            );
+        }
+    } catch (error) {
+        app.log.error(`${error instanceof Error ? error.message : String(error)}. Run the login command again to replace it.`);
+    }
 
     // Docker stop sends SIGTERM to PID 1 (us); close cleanly instead of waiting to be SIGKILLed.
     let shuttingDown = false;

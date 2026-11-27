@@ -7,6 +7,7 @@
         "build": "tsc",
         "start": "node dist/main.js",
         "dev": "tsx watch src/main.ts",
+        "login": "tsx src/login.ts",
         "test": "vitest run"
     },
     "engines": {
