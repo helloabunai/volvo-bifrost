@@ -1,11 +1,12 @@
 # volvo-bifrost
 
-Bridge between Volvo's developer APIs and Apple devices, so I can say "hey Siri, warm up the car" instead of opening the Volvo app.
+Lets me say "hey Siri, warm up the car" instead of digging out my phone and opening the Volvo app.
 
-A small service runs in Docker on the Synology box and wraps Volvo's [Connected Vehicle API](https://developer.volvocars.com/apis/connected-vehicle/v2/overview) and Energy API behind one REST API. Two things talk to it:
+It's a small service in Docker on the Synology box. It wraps Volvo's [Connected Vehicle API](https://developer.volvocars.com/apis/connected-vehicle/v2/overview) and Energy API behind one REST API, and two things talk to it.
 
-- **Siri Shortcuts** for actions (climate, lock/unlock, etc.) and spoken answers. Same idea as the fan speed API in [mitsu-monitor](https://github.com/helloabunai/mitsu-monitor).
-- **Homebridge**, via an HTTP plugin, for Home app tiles (battery, climate on/off, fuel).
+Siri Shortcuts do the actions (climate now, lock/unlock and friends later) and read the answer back. Same idea as the fan speed API in [mitsu-monitor](https://github.com/helloabunai/mitsu-monitor).
+
+Homebridge, through an HTTP plugin, will put a few things on Home app tiles: battery, climate on/off, fuel.
 
 ## Status
 
@@ -141,7 +142,7 @@ If you're using plain `docker run` instead: `sudo docker build --no-cache -t hel
 
 ### HTTPS through DSM's reverse proxy
 
-The container only listens on `127.0.0.1:8090`, so plain HTTP never leaves the NAS. Phones and laptops reach it through DSM's reverse proxy, which uses the Synology DDNS wildcard certificate (Let's Encrypt, renewed by DSM, trusted by iOS/macOS out of the box):
+The container only listens on `127.0.0.1:8090`, so plain HTTP never leaves the NAS. Phones and laptops reach it through DSM's reverse proxy, using the Synology DDNS wildcard certificate. That's a Let's Encrypt certificate DSM renews by itself, and iPhones and Macs trust it without any setup:
 
 1. DSM → Control Panel → Login Portal → Advanced → Reverse Proxy → Create: source `HTTPS` `volvo.<your-ddns>.synology.me` port 443, destination `HTTP` `localhost` port 8090.
 2. Control Panel → Security → Certificate → Settings: give `volvo.<your-ddns>.synology.me` the `*.<your-ddns>.synology.me` certificate.
