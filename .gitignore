@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+
+# Secrets: only .env.example is tracked. data/ is the local DATA_DIR (will hold Volvo OAuth tokens).
+data/
+.env
+.env.local
+.env.*.local

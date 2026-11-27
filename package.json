@@ -1,0 +1,26 @@
+{
+    "name": "volvo-bifrost",
+    "version": "0.0.1",
+    "description": "Bridge between Volvo's developer APIs and Apple devices (Siri Shortcuts + Homebridge).",
+    "main": "dist/main.js",
+    "scripts": {
+        "build": "tsc",
+        "start": "node dist/main.js",
+        "dev": "tsx watch src/main.ts",
+        "test": "vitest run"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "author": "helloabunai",
+    "license": "GPL-3.0-only",
+    "dependencies": {
+        "fastify": "^5.12.8"
+    },
+    "devDependencies": {
+        "@types/node": "^22.20.7",
+        "tsx": "^4.23.15",
+        "typescript": "~5.9.3",
+        "vitest": "^5.1.2"
+    }
+}
