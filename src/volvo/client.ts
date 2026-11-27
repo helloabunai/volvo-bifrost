@@ -113,6 +113,17 @@ export class VolvoClient {
         return this.get(`/energy/v2/vehicles/${encodeURIComponent(vin)}/state`, '/energy/v2/vehicles/{vin}/state');
     }
 
+    async getDoors(vin: string): Promise<unknown> {
+        return this.get(`/connected-vehicle/v2/vehicles/${encodeURIComponent(vin)}/doors`, '/connected-vehicle/v2/vehicles/{vin}/doors');
+    }
+
+    async getWindows(vin: string): Promise<unknown> {
+        return this.get(
+            `/connected-vehicle/v2/vehicles/${encodeURIComponent(vin)}/windows`,
+            '/connected-vehicle/v2/vehicles/{vin}/windows',
+        );
+    }
+
     async sendCommand(vin: string, command: ClimateCommand): Promise<CommandResult> {
         const started = this.now();
         const spec: RequestSpec = {

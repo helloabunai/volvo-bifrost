@@ -83,6 +83,32 @@ describe('VolvoClient', () => {
         expect(calls[0].url).toBe(`${API_BASE_URL}/energy/v2/vehicles/VIN1/state`);
     });
 
+    it('gets the doors as-is', async () => {
+        await store.save(tokens());
+        const doors = { data: { frontLeftDoor: { value: 'CLOSED', timestamp: 't' } } };
+        const { client, calls } = makeClient(() => json(200, doors));
+
+        expect(await client.getDoors('VIN1')).toEqual(doors);
+        expect(calls[0].url).toBe(`${API_BASE_URL}/connected-vehicle/v2/vehicles/VIN1/doors`);
+    });
+
+    it('gets the windows as-is', async () => {
+        await store.save(tokens());
+        const windows = { data: { sunroof: { value: 'UNSPECIFIED', timestamp: 't' } } };
+        const { client, calls } = makeClient(() => json(200, windows));
+
+        expect(await client.getWindows('VIN1')).toEqual(windows);
+        expect(calls[0].url).toBe(`${API_BASE_URL}/connected-vehicle/v2/vehicles/VIN1/windows`);
+    });
+
+    it('keeps the VIN out of window errors', async () => {
+        await store.save(tokens());
+        const { client } = makeClient(() => json(500, {}));
+        await expect(client.getWindows('VIN1')).rejects.toThrow(
+            'Volvo API returned HTTP 500 for GET /connected-vehicle/v2/vehicles/{vin}/windows',
+        );
+    });
+
     it('needs a login when there are no tokens', async () => {
         const { client } = makeClient(() => json(200, twoVehicles));
         await expect(client.listVehicles()).rejects.toBeInstanceOf(VolvoLoginNeededError);
