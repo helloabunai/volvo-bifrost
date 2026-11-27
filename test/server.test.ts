@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { AppConfig } from '../src/config';
 import { VolvoApi, buildServer } from '../src/server';
+import { StatusReport } from '../src/status';
 import { CommandResult, VolvoApiError, VolvoLoginNeededError } from '../src/volvo/client';
 
 const token = 'a'.repeat(16);
@@ -11,7 +12,14 @@ const config: AppConfig = {
     apiToken: token,
     port: 0,
     dataDir: '/unused',
+    statusPollMinutes: 10,
     volvo: { clientId: 'vid-x', clientSecret: 's', vccApiKey: 'k', redirectUri: 'https://x.test/cb' },
+};
+const sampleReport: StatusReport = {
+    energy: { batteryLevel: 78, charging: false, pluggedIn: true, updatedAt: '2026-11-27T10:00:00.000Z', stale: false },
+    doors: { open: false, updatedAt: '2026-11-27T10:00:00.000Z', stale: false },
+    windows: null,
+    error: 'windows: Volvo API returned HTTP 500 for GET /connected-vehicle/v2/vehicles/{vin}/windows',
 };
 const energyState = { batteryChargeLevel: { value: 78, unit: 'percentage' } };
 
@@ -21,8 +29,10 @@ describe('buildServer', () => {
     let energyResult: () => Promise<unknown>;
     let commandCalls: string[][];
     let commandResult: () => Promise<CommandResult>;
+    let statusReport: StatusReport | null;
 
     beforeEach(() => {
+        statusReport = sampleReport;
         energyCalls = [];
         energyResult = async () => energyState;
         commandCalls = [];
@@ -38,11 +48,30 @@ describe('buildServer', () => {
                 return commandResult();
             },
         };
-        app = buildServer(config, volvo);
+        app = buildServer(config, volvo, { report: () => statusReport });
     });
 
     afterEach(async () => {
         await app.close();
+    });
+
+    it('GET /v1/status serves the cached status', async () => {
+        const res = await app.inject({ method: 'GET', url: '/v1/status', headers: auth });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual(sampleReport);
+        expect(energyCalls).toEqual([]);
+    });
+
+    it('GET /v1/status answers 503 before the first poll', async () => {
+        statusReport = null;
+        const res = await app.inject({ method: 'GET', url: '/v1/status', headers: auth });
+        expect(res.statusCode).toBe(503);
+        expect(res.json()).toEqual({ error: 'No status yet' });
+    });
+
+    it('GET /v1/status needs the bearer token', async () => {
+        const res = await app.inject({ method: 'GET', url: '/v1/status' });
+        expect(res.statusCode).toBe(401);
     });
 
     it('GET /health is public', async () => {

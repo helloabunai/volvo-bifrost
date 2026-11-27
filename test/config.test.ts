@@ -73,4 +73,15 @@ describe('loadConfig', () => {
             /VOLVO_CLIENT_ID .*legacy.*2027-01-31/,
         );
     });
+
+    it('polls the car status every 10 minutes by default', () => {
+        expect(loadConfig({ API_TOKEN: token, ...volvoEnv }).statusPollMinutes).toBe(10);
+        expect(loadConfig({ API_TOKEN: token, ...volvoEnv, STATUS_POLL_MINUTES: ' 15 ' }).statusPollMinutes).toBe(15);
+    });
+
+    it.each(['4', '0', '7.5', 'abc'])('rejects STATUS_POLL_MINUTES=%s', (minutes) => {
+        expect(() => loadConfig({ API_TOKEN: token, ...volvoEnv, STATUS_POLL_MINUTES: minutes })).toThrow(
+            `STATUS_POLL_MINUTES must be a whole number of at least 5, got: ${minutes}`,
+        );
+    });
 });

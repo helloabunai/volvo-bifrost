@@ -11,6 +11,7 @@ unauthenticated caller gets 401 rather than learning which paths exist.
   POST /v1/climate/start    -> plain-text sentence for Siri, e.g. "Starting the car's climate."
   POST /v1/climate/stop     -> plain-text sentence for Siri
   GET  /v1/summary          -> plain-text sentence, e.g. "Battery 100%, 37 km electric range, plugged in, charging done."
+  GET  /v1/status           -> cached car status for Home tiles (JSON, see status.ts); never calls Volvo
 
 /v1/energy answers 503 {"error": "Volvo login needed"} when the login has
 expired, and 502 when Volvo's API fails. The plain-text routes always answer
@@ -24,6 +25,7 @@ import Fastify, { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyReque
 
 import { AppConfig } from './config';
 import { Reply, climateReply, errorReply, summarize } from './speech';
+import { StatusReader } from './status';
 import { VolvoApiError, VolvoClient, VolvoLoginNeededError } from './volvo/client';
 
 // The parts of VolvoClient the routes use (tests pass a fake).
@@ -73,7 +75,12 @@ function speakError(error: unknown, kind: 'command' | 'read', request: FastifyRe
     return sendText(reply, spoken);
 }
 
-export function buildServer(config: AppConfig, volvo: VolvoApi, options: ServerOptions = {}): FastifyInstance {
+export function buildServer(
+    config: AppConfig,
+    volvo: VolvoApi,
+    status: StatusReader,
+    options: ServerOptions = {},
+): FastifyInstance {
     const app = Fastify({ logger: options.logger ?? false });
     const expected = digest(`Bearer ${config.apiToken}`);
 
@@ -114,6 +121,11 @@ export function buildServer(config: AppConfig, volvo: VolvoApi, options: ServerO
             }
         });
     }
+
+    app.get('/v1/status', async (_request, reply) => {
+        const report = status.report();
+        return report ?? reply.code(503).send({ error: 'No status yet' });
+    });
 
     app.get('/v1/summary', async (request, reply) => {
         try {

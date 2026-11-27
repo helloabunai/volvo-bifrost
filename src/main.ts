@@ -13,6 +13,7 @@ import { AppConfig, loadConfig } from './config';
 import { ensureDataDir } from './dataDir';
 import { loadLocalEnv } from './localEnv';
 import { buildServer } from './server';
+import { StatusPoller } from './status';
 import { VolvoClient } from './volvo/client';
 import { TokenStore } from './volvo/tokenStore';
 
@@ -32,7 +33,12 @@ async function main(): Promise<void> {
     // The client logs through the app's logger, which exists only once the app is built.
     let log: (message: string) => void = console.log;
     const volvo = new VolvoClient(config.volvo, store, { log: (message) => log(message) });
-    const app = buildServer(config, volvo, { logger: true });
+    // Only logs failed polls.
+    const poller = new StatusPoller(volvo, {
+        intervalMs: config.statusPollMinutes * 60_000,
+        log: (message) => app.log.warn(message),
+    });
+    const app = buildServer(config, volvo, poller, { logger: true });
     log = (message) => (message.startsWith('Volvo login needed') ? app.log.warn(message) : app.log.info(message));
 
     try {
@@ -53,6 +59,7 @@ async function main(): Promise<void> {
         }
         shuttingDown = true;
         app.log.info(`Received ${signal}, shutting down`);
+        poller.stop();
         await app.close();
         process.exit(0);
     };
@@ -65,6 +72,7 @@ async function main(): Promise<void> {
         app.log.error(error, `Failed to listen on port ${config.port}`);
         process.exit(1);
     }
+    poller.start();
 }
 
 void main();

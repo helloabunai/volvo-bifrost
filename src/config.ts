@@ -26,6 +26,8 @@ export interface AppConfig {
     port: number;
     // Directory for persistent state (Volvo OAuth tokens).
     dataDir: string;
+    // How often the status poller asks Volvo for battery, doors and windows (for Home tiles).
+    statusPollMinutes: number;
     volvo: VolvoConfig;
 }
 
@@ -34,6 +36,9 @@ export const DEFAULT_REDIRECT_URI = 'https://helloabunai.github.io/volvo-bifrost
 const MIN_TOKEN_LENGTH = 16;
 const DEFAULT_PORT = 8090;
 const DEFAULT_DATA_DIR = '/data';
+const DEFAULT_STATUS_POLL_MINUTES = 10;
+// 3 Volvo calls a poll; at 5 minutes that's ~860 a day, well inside the 10,000 limit.
+const MIN_STATUS_POLL_MINUTES = 5;
 // Client IDs from the legacy Volvo ID system, which Volvo switches off on 2027-01-31.
 const LEGACY_CLIENT_ID_PREFIX = 'dc-';
 
@@ -60,6 +65,17 @@ function parsePort(raw: string | undefined): number {
         throw new Error(`PORT must be an integer 1-65535, got: ${raw}`);
     }
     return port;
+}
+
+function parseStatusPollMinutes(raw: string | undefined): number {
+    if (raw === undefined) {
+        return DEFAULT_STATUS_POLL_MINUTES;
+    }
+    const minutes = Number(raw);
+    if (!Number.isInteger(minutes) || minutes < MIN_STATUS_POLL_MINUTES) {
+        throw new Error(`STATUS_POLL_MINUTES must be a whole number of at least ${MIN_STATUS_POLL_MINUTES}, got: ${raw}`);
+    }
+    return minutes;
 }
 
 function parseVolvo(env: NodeJS.ProcessEnv): VolvoConfig {
@@ -89,6 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         apiToken,
         port: parsePort(readEnv(env, 'PORT')),
         dataDir: readEnv(env, 'DATA_DIR') ?? DEFAULT_DATA_DIR,
+        statusPollMinutes: parseStatusPollMinutes(readEnv(env, 'STATUS_POLL_MINUTES')),
         volvo: parseVolvo(env),
     };
 }
