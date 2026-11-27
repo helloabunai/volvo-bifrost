@@ -45,7 +45,7 @@ echo "==> Sending files to $HOST:$DIR"
 # COPYFILE_DISABLE / --no-mac-metadata / --no-xattrs: no macOS ._ files or xattr headers for the NAS's tar to trip over.
 git ls-files -co --exclude-standard -z \
     | COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --null -T - -czf - \
-    | ssh "$HOST" "mkdir -p '$DIR' && cd '$DIR' && rm -rf src test scripts docs && tar -xzf -"
+    | ssh "$HOST" "mkdir -p '$DIR' && cd '$DIR' && rm -rf src test scripts docs homebridge-plugin && tar -xzf -"
 
 echo "==> Rebuilding on $HOST (sudo may ask for the NAS password)"
 # Synology keeps docker in /usr/local/bin, which non-interactive ssh sessions often leave off PATH.

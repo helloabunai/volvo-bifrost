@@ -11,3 +11,4 @@ coverage
 Dockerfile
 .dockerignore
 compose.yaml
+homebridge-plugin

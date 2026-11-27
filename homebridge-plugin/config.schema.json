@@ -1,0 +1,35 @@
+{
+    "pluginAlias": "VolvoBifrost",
+    "pluginType": "platform",
+    "singular": true,
+    "schema": {
+        "type": "object",
+        "properties": {
+            "name": {
+                "title": "Name",
+                "type": "string",
+                "default": "Volvo",
+                "required": true
+            },
+            "url": {
+                "title": "volvo-bifrost URL",
+                "type": "string",
+                "default": "http://127.0.0.1:8090",
+                "required": true
+            },
+            "apiToken": {
+                "title": "API token",
+                "description": "The same API_TOKEN the service and the Siri Shortcuts use.",
+                "type": "string",
+                "required": true
+            },
+            "refreshSeconds": {
+                "title": "Refresh every (seconds)",
+                "description": "How often to read the service's cached status. This never calls Volvo.",
+                "type": "integer",
+                "default": 60,
+                "minimum": 30
+            }
+        }
+    }
+}
