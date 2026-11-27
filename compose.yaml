@@ -1,0 +1,14 @@
+services:
+  volvo-bifrost:
+    build: .
+    image: helloabunai/volvo-bifrost:latest
+    container_name: volvo-bifrost
+    restart: unless-stopped
+    env_file: .env.local
+    ports:
+      - "8090:8090"
+    volumes:
+      - bifrost-data:/data
+
+volumes:
+  bifrost-data:
