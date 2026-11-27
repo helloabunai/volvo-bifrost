@@ -16,6 +16,7 @@ Copy `.env.example` to `.env.local` and fill it in.
 | `VOLVO_REDIRECT_URI` | no | oauth callback for volvo dev app, which is your responsibility |
 | `PORT` | no | `8090` |
 | `DATA_DIR` | no | `/data` (use e.g. `./data` for local dev) |
+| `STATUS_POLL_MINUTES` | no | `10` (minimum 5): how often battery, doors and windows are read from Volvo for the Home tiles |
 
 ## Run
 
@@ -48,6 +49,7 @@ Every route except `/health` needs `Authorization: Bearer <API_TOKEN>`.
 | `POST /v1/climate/stop` | A sentence for Siri |
 | `GET /v1/summary` | A sentence for Siri (battery, range, charging) |
 | `GET /v1/energy` | Volvo's Energy API state as JSON |
+| `GET /v1/status` | Cached car status (JSON) for the Home tiles; never calls Volvo |
 
 ## Siri Shortcuts
 
@@ -60,6 +62,17 @@ One Shortcut per phrase. more endpoints in the future.
 | How's the car | GET | `https://your-docker-host/v1/summary` |
 
 Actions: "Get contents of URL" (method as above, header `Authorization: Bearer <API_TOKEN>`), then "Speak Text" with "Contents of URL".
+
+## Home tiles
+
+A private Homebridge plugin in `homebridge-plugin/` (never published) adds four read-only tiles: Battery (shown as humidity %), Charger, Doors, Windows.
+
+```
+cd homebridge-plugin && npm ci && npm run build && npm pack
+npm install --save /path/to/homebridge-volvo-bifrost-<version>.tgz  # on the Homebridge host, in its storage dir; then restart Homebridge
+```
+
+Configure it in the Homebridge UI with the service URL and `API_TOKEN`. It's not published so if it ever claims there's an update, someone else made a published package with the same name (so don't update there).
 
 ## Remote access
 
