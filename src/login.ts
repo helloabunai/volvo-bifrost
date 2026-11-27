@@ -13,7 +13,8 @@ to DATA_DIR, where the running service picks them up without a restart.
 Then it prints what Volvo granted, how long the login lasts, and checks the
 connection by listing the cars and reading the battery level.
 
-  --all-scopes   also ask for lock, unlock, engine start/stop and honk/flash
+It asks for every scope, including lock, unlock, engine start/stop and
+honk/flash. (--all-scopes is still accepted; it no longer changes anything.)
 
 */
 
@@ -25,7 +26,7 @@ import { loadLocalEnv } from './localEnv';
 import { createLoginRequest, exchangeCode, parseCodeInput } from './volvo/auth';
 import { VolvoClient } from './volvo/client';
 import { describeBattery, describeLifetime, maskVin, missingScopes } from './volvo/format';
-import { DEFAULT_SCOPES, RESTRICTED_SCOPES } from './volvo/scopes';
+import { LOGIN_SCOPES } from './volvo/scopes';
 import { TokenStore } from './volvo/tokenStore';
 
 function message(error: unknown): string {
@@ -50,7 +51,7 @@ async function login(): Promise<{ client: VolvoClient }> {
     const config = loadConfig();
     await ensureDataDir(config.dataDir);
 
-    const scopes = process.argv.includes('--all-scopes') ? [...DEFAULT_SCOPES, ...RESTRICTED_SCOPES] : DEFAULT_SCOPES;
+    const scopes = LOGIN_SCOPES;
     const request = createLoginRequest(config.volvo, scopes);
     console.log('Open this link and log in to Volvo:\n');
     console.log(`${request.url}\n`);

@@ -4,7 +4,7 @@
 #
 #   scripts/deploy.sh <ssh-host> [nas-dir]
 #
-# nas-dir defaults to "volvo-bifrost" under the NAS user's home folder.
+# nas-dir defaults to /var/services/homes/alastairm/codeProjects/volvo-bifrost.
 #
 # 1. Sends every file git would track (tracked + untracked-but-not-ignored, so
 #    .env.local, node_modules, dist and data stay here) as a tar stream over ssh.
@@ -19,14 +19,16 @@
 # shellcheck disable=SC2029 # $HOST/$DIR are meant to expand here, on the Mac.
 set -eu
 
+DEFAULT_DIR=/var/services/homes/alastairm/codeProjects/volvo-bifrost
+
 usage() {
-    echo "usage: $0 <ssh-host> [nas-dir]   (nas-dir defaults to volvo-bifrost, under the NAS user's home)" >&2
+    echo "usage: $0 <ssh-host> [nas-dir]   (nas-dir defaults to $DEFAULT_DIR)" >&2
     exit 2
 }
 
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 HOST=$1
-DIR=${2:-volvo-bifrost}
+DIR=${2:-$DEFAULT_DIR}
 case $DIR in
     *\'*) echo "nas-dir must not contain a single quote" >&2; exit 2 ;;
 esac
@@ -52,6 +54,12 @@ ssh -t "$HOST" "
     cd '$DIR' || exit 1
     if [ ! -f .env.local ]; then
         echo 'No .env.local in $DIR on $HOST. Create it there from .env.example (not a copy of the Mac one: its DATA_DIR is for local dev), then rerun.'
+        exit 1
+    fi
+    # Any DATA_DIR other than /data puts the Volvo tokens outside the volume (and the app can't write there).
+    if grep -E '^[[:space:]]*(export[[:space:]]+)?DATA_DIR=' .env.local \
+        | grep -qvE '^[[:space:]]*(export[[:space:]]+)?DATA_DIR=\"?/data\"?[[:space:]]*\$'; then
+        echo '.env.local in $DIR sets DATA_DIR. Remove that line: in the container, state must live in the /data volume.'
         exit 1
     fi
     DOCKER=\$(command -v docker) || { echo 'docker not found on the NAS (is Container Manager installed?)'; exit 1; }

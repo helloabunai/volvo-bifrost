@@ -6,7 +6,9 @@ services:
     restart: unless-stopped
     env_file: .env.local
     ports:
-      - "8090:8090"
+      # Localhost only: plain HTTP never leaves the box. Phones reach it through DSM's HTTPS
+      # reverse proxy; Homebridge on the same NAS (host networking) uses http://127.0.0.1:8090.
+      - "127.0.0.1:8090:8090"
     volumes:
       - bifrost-data:/data
 

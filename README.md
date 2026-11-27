@@ -9,7 +9,21 @@ A small service runs in Docker on the Synology box and wraps Volvo's [Connected 
 
 ## Status
 
-Volvo login + first endpoint. The service logs in to Volvo (once, via the login command), keeps the tokens fresh, and serves the car's energy state (battery etc.) at `GET /v1/energy`. Everything except `GET /health` wants the bearer token.
+Siri can warm up the car. The service logs in to Volvo (via the login command), keeps the tokens fresh, starts and stops the climate, and gives a spoken battery summary. Home tiles (Homebridge) are next.
+
+## API
+
+Everything except `/health` wants `Authorization: Bearer <API_TOKEN>`. Anything else gets `401` and the sentence "The API token doesn't match."
+
+| Route | Answers |
+| --- | --- |
+| `GET /health` | `{"status": "ok"}` |
+| `POST /v1/climate/start` | A sentence for Siri, e.g. "Starting the car's climate." |
+| `POST /v1/climate/stop` | A sentence for Siri, e.g. "Stopping the car's climate." |
+| `GET /v1/summary` | A sentence for Siri, e.g. "Battery 100%, 37 km electric range, plugged in, charging done." |
+| `GET /v1/energy` | Volvo's Energy API state as JSON |
+
+The plain-text routes always answer with a sentence, even when something goes wrong ("The car didn't respond. It may be asleep or out of signal.", "I need a fresh Volvo login before I can do that.", ...), with a matching HTTP status (200 when it worked). Climate commands wait up to 55 s for the car; each one is logged with its result and how long it took.
 
 ## Configuration
 
@@ -51,9 +65,28 @@ The service needs a Volvo login before it can talk to the car. Run the login com
 
 It then saves the tokens to `DATA_DIR`, prints which permissions (scopes) Volvo granted and how long the login lasts, lists the cars on the account (VINs masked) and reads the battery level. The running service picks up the new login without a restart.
 
-`--all-scopes` also asks for lock, unlock, engine start/stop and honk/flash. Those are "restricted" and may need Volvo's approval: if they aren't granted, the login fails and the callback page shows Volvo's error.
+It asks for every permission the app has, including the "restricted" lock, unlock, engine start/stop and honk/flash (Volvo granted those for this app). `--all-scopes` is still accepted but no longer changes anything.
 
-The service refreshes the tokens on its own and logs each refresh with the new lifetimes. When Volvo stops accepting the refresh token, it logs `Volvo login needed`, `/v1/energy` answers `503 {"error": "Volvo login needed"}`, and it's time to run the login command again.
+The service refreshes the tokens on its own and logs each refresh with the new lifetimes (access 5 min, refresh 90 days so far). When Volvo stops accepting the refresh token, it logs `Volvo login needed`, Siri says "I need a fresh Volvo login before I can do that.", and it's time to run the login command again.
+
+## Siri Shortcuts
+
+Make one Shortcut per phrase in the Shortcuts app. The Shortcut's name is what you say to Siri.
+
+| Shortcut name | Method | URL |
+| --- | --- | --- |
+| Warm up the car | POST | `https://volvo.<your-ddns>.synology.me/v1/climate/start` |
+| Stop warming the car | POST | `https://volvo.<your-ddns>.synology.me/v1/climate/stop` |
+| How's the car | GET | `https://volvo.<your-ddns>.synology.me/v1/summary` |
+
+Each one is two actions:
+
+1. **Get contents of URL**: the URL above. Under "Show More": Method as above; Headers: add `Authorization` = `Bearer <API_TOKEN>`. Leave the request body alone (whatever it sends is ignored).
+2. **Speak Text**: "Contents of URL".
+
+They work at home and away, through DSM's HTTPS reverse proxy (see below). Climate commands can take a while: the car has to wake up and answer.
+
+**Never share these Shortcuts.** A shared Shortcut includes its headers, and so the API token. Build them by hand on each device.
 
 ## Docker
 
@@ -69,7 +102,7 @@ Or without compose:
 docker build -t helloabunai/volvo-bifrost .
 docker run -d --name volvo-bifrost --restart unless-stopped \
   --env-file .env.local \
-  -p 8090:8090 \
+  -p 127.0.0.1:8090:8090 \
   -v bifrost-data:/data \
   helloabunai/volvo-bifrost:latest
 ```
@@ -81,7 +114,7 @@ The container runs as the non-root `node` user. `/data` is a named volume (`bifr
 The code lives on the Mac; the NAS has no git. `scripts/deploy.sh` copies it over ssh and rebuilds there:
 
 ```
-scripts/deploy.sh <ssh-host> [nas-dir]      # nas-dir defaults to ~/volvo-bifrost on the NAS
+scripts/deploy.sh <ssh-host> [nas-dir]      # nas-dir defaults to /var/services/homes/alastairm/codeProjects/volvo-bifrost
 DRY_RUN=1 scripts/deploy.sh <ssh-host>      # just list what would be sent
 ```
 
@@ -90,7 +123,7 @@ It sends every file git would track (so not `.env.local`, `node_modules`, `dist`
 First time only:
 
 - Create `.env.local` in the NAS folder from `.env.example`. Don't copy the Mac one: its `DATA_DIR` is for local dev, and on the NAS it must stay unset (or `/data`) so tokens land in the volume. The script stops and says so if it's missing.
-- `~` on the NAS needs the Synology "user home" service enabled (Control Panel → User & Group → Advanced). Otherwise pass an absolute folder, e.g. `scripts/deploy.sh nas /volume1/docker/volvo-bifrost`.
+- The default folder lives in the NAS home share (`/var/services/homes/...`), which needs the Synology "user home" service enabled (Control Panel → User & Group → Advanced). Pass a different folder as the second argument if needed, e.g. `scripts/deploy.sh nas /volume1/docker/volvo-bifrost`.
 - Then run the Volvo login on the NAS: `sudo docker exec -it volvo-bifrost node dist/login.js`.
 
 If the NAS has no `docker compose`, the script says so; use the plain `docker run` route below.
@@ -99,13 +132,30 @@ If the NAS has no `docker compose`, the script says so; use the plain `docker ru
 
 ```
 ssh user@synology
-cd ~/volvo-bifrost
+cd /var/services/homes/alastairm/codeProjects/volvo-bifrost
 sudo docker compose up -d --build
 sudo docker logs -f volvo-bifrost
 ```
 
 If you're using plain `docker run` instead: `sudo docker build --no-cache -t helloabunai/volvo-bifrost .`, then `sudo docker stop volvo-bifrost && sudo docker rm volvo-bifrost`, then the `docker run` line above with `sudo`.
 
+### HTTPS through DSM's reverse proxy
+
+The container only listens on `127.0.0.1:8090`, so plain HTTP never leaves the NAS. Phones and laptops reach it through DSM's reverse proxy, which uses the Synology DDNS wildcard certificate (Let's Encrypt, renewed by DSM, trusted by iOS/macOS out of the box):
+
+1. DSM → Control Panel → Login Portal → Advanced → Reverse Proxy → Create: source `HTTPS` `volvo.<your-ddns>.synology.me` port 443, destination `HTTP` `localhost` port 8090.
+2. Control Panel → Security → Certificate → Settings: give `volvo.<your-ddns>.synology.me` the `*.<your-ddns>.synology.me` certificate.
+3. Optional: an Access Control Profile on the rule that allows only the LAN (e.g. `192.168.1.0/24`) makes it home-only. Without one, it works from anywhere the router forwards 443 from (plus any geo-blocking in DSM).
+
+DSM's proxy waits 60 s by default; climate commands give up after 55 s, so the reply gets through.
+
+Homebridge on the same NAS (host networking) talks to `http://127.0.0.1:8090` directly.
+
 ## Security
 
-This thing will be able to unlock the car. Keep it on the LAN (or Tailscale). **Never port-forward it to the internet**, token or not.
+This thing can start the car's climate today and will be able to unlock the car later, so:
+
+- It's reachable from the internet through the HTTPS proxy, by choice: that's what makes Siri work away from home. What protects it is HTTPS plus the bearer token, so keep `API_TOKEN` long and random (`openssl rand -hex 24`) and never share the Shortcuts.
+- Plain HTTP (port 8090) is bound to localhost only and must stay that way.
+- Rejected requests are logged (`rejected unauthorized ...`): check the logs if something looks off. To change the token: edit `API_TOKEN` in the NAS `.env.local`, `sudo docker compose up -d --force-recreate`, update the Shortcuts.
+- Before adding lock/unlock/engine endpoints, give those an extra guard (a separate token, or LAN-only for just those routes): with internet access, the token alone would be the key to the car.

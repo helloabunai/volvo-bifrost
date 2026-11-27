@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { VolvoConfig } from '../../src/config';
 import { TOKEN_URL, TokenSet } from '../../src/volvo/auth';
-import { API_BASE_URL, VolvoApiError, VolvoClient, VolvoLoginNeededError } from '../../src/volvo/client';
+import {
+    API_BASE_URL,
+    VolvoApiError,
+    VolvoClient,
+    VolvoClientOptions,
+    VolvoLoginNeededError,
+} from '../../src/volvo/client';
 import { TokenStore } from '../../src/volvo/tokenStore';
 import { FakeCall, fakeFetch, hang, json } from '../helpers/fakeFetch';
 
@@ -48,10 +54,10 @@ describe('VolvoClient', () => {
     function makeClient(
         handler: (call: FakeCall) => Response | Promise<Response>,
         config: VolvoConfig = volvo,
-        timeoutMs?: number,
+        options: VolvoClientOptions = {},
     ) {
         const { fetchFn, calls } = fakeFetch(handler);
-        const client = new VolvoClient(config, store, { fetchFn, now, log: (message) => logs.push(message), timeoutMs });
+        const client = new VolvoClient(config, store, { fetchFn, now, log: (message) => logs.push(message), ...options });
         const tokenCalls = () => calls.filter((call) => call.url === TOKEN_URL);
         const apiCalls = () => calls.filter((call) => call.url !== TOKEN_URL);
         return { client, calls, tokenCalls, apiCalls };
@@ -183,7 +189,7 @@ describe('VolvoClient', () => {
 
     it('times out a hung API call', async () => {
         await store.save(tokens());
-        const { client } = makeClient(hang, volvo, 20);
+        const { client } = makeClient(hang, volvo, { timeoutMs: 20 });
 
         const error = await client.listVehicles().catch((e: unknown) => e);
         expect(error).toBeInstanceOf(VolvoApiError);
@@ -202,7 +208,7 @@ describe('VolvoClient', () => {
                 return json(200, twoVehicles);
             },
             volvo,
-            20,
+            { timeoutMs: 20 },
         );
 
         const error = await client.listVehicles().catch((e: unknown) => e);
@@ -212,6 +218,84 @@ describe('VolvoClient', () => {
 
         tokenEndpointUp = true;
         expect(await client.listVehicles()).toEqual(['VIN1', 'VIN2']);
+    });
+
+    describe('sendCommand', () => {
+        const COMMAND_URL = `${API_BASE_URL}/connected-vehicle/v2/vehicles/VIN1/commands/climatization-start`;
+        const COMMAND_LABEL = '/connected-vehicle/v2/vehicles/{vin}/commands/climatization-start';
+        const completed = { data: { vin: 'VIN1', invokeStatus: 'COMPLETED', message: '' } };
+
+        it('posts {} as JSON and returns the invoke status', async () => {
+            await store.save(tokens());
+            let clock = NOW;
+            const { client, calls } = makeClient(
+                () => {
+                    clock += 8_200;
+                    return json(200, completed);
+                },
+                volvo,
+                { now: () => clock },
+            );
+
+            expect(await client.sendCommand('VIN1', 'climatization-start')).toEqual({
+                status: 'COMPLETED',
+                message: '',
+                durationMs: 8_200,
+            });
+            expect(calls).toHaveLength(1);
+            expect(calls[0].method).toBe('POST');
+            expect(calls[0].url).toBe(COMMAND_URL);
+            expect(calls[0].body).toBe('{}');
+            expect(calls[0].headers.get('content-type')).toBe('application/json');
+            expect(calls[0].headers.get('authorization')).toBe('Bearer at');
+            expect(calls[0].headers.get('vcc-api-key')).toBe('key');
+            expect(logs).toContain('Volvo command climatization-start: COMPLETED in 8.2s');
+        });
+
+        it('retries without a body after a 415', async () => {
+            await store.save(tokens());
+            let count = 0;
+            const { client, calls } = makeClient(() => {
+                count += 1;
+                return count === 1 ? json(415, {}) : json(200, completed);
+            });
+
+            expect((await client.sendCommand('VIN1', 'climatization-start')).status).toBe('COMPLETED');
+            expect(calls).toHaveLength(2);
+            expect(calls[1].body).toBe('');
+            expect(calls[1].headers.get('content-type')).toBeNull();
+        });
+
+        it('treats 422 as an unknown outcome', async () => {
+            await store.save(tokens());
+            const { client } = makeClient(() => json(422, {}));
+            expect((await client.sendCommand('VIN1', 'climatization-stop')).status).toBe('UNKNOWN');
+        });
+
+        it('treats a missing invokeStatus as unknown', async () => {
+            await store.save(tokens());
+            const { client } = makeClient(() => json(200, { data: {} }));
+            expect((await client.sendCommand('VIN1', 'climatization-start')).status).toBe('UNKNOWN');
+        });
+
+        it('reports other failures without the VIN', async () => {
+            await store.save(tokens());
+            const { client } = makeClient(() => json(500, {}));
+
+            const error = await client.sendCommand('VIN1', 'climatization-start').catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(VolvoApiError);
+            expect((error as VolvoApiError).message).toBe(`Volvo API returned HTTP 500 for POST ${COMMAND_LABEL}`);
+        });
+
+        it('uses the command timeout', async () => {
+            await store.save(tokens());
+            const { client } = makeClient(hang, volvo, { commandTimeoutMs: 20 });
+
+            const error = await client.sendCommand('VIN1', 'climatization-start').catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(VolvoApiError);
+            expect((error as VolvoApiError).status).toBe(504);
+            expect((error as VolvoApiError).message).toBe(`Volvo API timed out for POST ${COMMAND_LABEL}`);
+        });
     });
 
     it('keeps the VIN out of error messages', async () => {
